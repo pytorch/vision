@@ -267,6 +267,13 @@ def test_encode_png_errors():
     with pytest.raises(RuntimeError, match="The number of channels should be 1 or 3, got: 5"):
         encode_png(torch.empty((5, 100, 100), dtype=torch.uint8))
 
+    # These are rejected by libpng itself, which reports errors through longjmp.
+    with pytest.raises(RuntimeError, match="Invalid IHDR data"):
+        encode_png(torch.empty((3, 0, 0), dtype=torch.uint8))
+
+    with pytest.raises(RuntimeError, match="Invalid IHDR data"):
+        encode_png(torch.empty((1, 1, 1_000_001), dtype=torch.uint8))
+
 
 @pytest.mark.parametrize(
     "img_path",

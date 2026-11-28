@@ -76,44 +76,6 @@ void torch_png_write_data(
 torch::stable::Tensor encode_png(
     const torch::stable::Tensor& data,
     int64_t compression_level) {
-  // Define compression structures and error handling
-  png_structp png_write;
-  png_infop info_ptr;
-  struct torch_png_error_mgr err_ptr;
-
-  // Define output buffer
-  struct torch_mem_encode buf_info;
-  buf_info.buffer = nullptr;
-  buf_info.size = 0;
-
-  // NOTE: libpng uses setjmp/longjmp for error handling. longjmp does not
-  // unwind C++ stack frames, so destructors of objects created after setjmp
-  // won't run. We use std::optional to declare tensors before setjmp while
-  // deferring construction, and explicitly reset them on the error path.
-  std::optional<torch::stable::Tensor> input;
-
-  /* Establish the setjmp return context for my_error_exit to use. */
-  if (setjmp(err_ptr.setjmp_buffer)) {
-    /* If we get here, the PNG code has signaled an error.
-     * We need to clean up the PNG object and the buffer.
-     */
-    input.reset();
-
-    if (info_ptr != nullptr) {
-      png_destroy_info_struct(png_write, &info_ptr);
-    }
-
-    if (png_write != nullptr) {
-      png_destroy_write_struct(&png_write, nullptr);
-    }
-
-    if (buf_info.buffer != nullptr) {
-      free(buf_info.buffer);
-    }
-
-    STD_TORCH_CHECK(false, err_ptr.pngLastErrorMsg);
-  }
-
   // Check that the compression level is between 0 and 9
   STD_TORCH_CHECK(
       compression_level >= 0 && compression_level <= 9,
@@ -135,21 +97,46 @@ torch::stable::Tensor encode_png(
   int channels = data.size(0);
   int height = data.size(1);
   int width = data.size(2);
-  input = torch::stable::contiguous(torch::stable::permute(data, {1, 2, 0}));
 
   STD_TORCH_CHECK(
       channels == 1 || channels == 3,
       "The number of channels should be 1 or 3, got: ",
       channels);
 
+  auto input =
+      torch::stable::contiguous(torch::stable::permute(data, {1, 2, 0}));
+
+  // Define output buffer
+  struct torch_mem_encode buf_info;
+  buf_info.buffer = nullptr;
+  buf_info.size = 0;
+
   // Initialize PNG structures
-  png_write = png_create_write_struct(
+  struct torch_png_error_mgr err_ptr;
+  png_structp png_write = png_create_write_struct(
       PNG_LIBPNG_VER_STRING, &err_ptr, torch_png_error, nullptr);
 
-  info_ptr = png_create_info_struct(png_write);
+  png_infop info_ptr = png_create_info_struct(png_write);
 
   // Define custom buffer output
   png_set_write_fn(png_write, &buf_info, torch_png_write_data, nullptr);
+
+  // NOTE: libpng reports errors by calling torch_png_error, which longjmps
+  // back here. A non-volatile local that is assigned after setjmp has an
+  // indeterminate value once longjmp returns, so everything the error path
+  // reads, and every non-trivial local, is set up above this point.
+  if (setjmp(err_ptr.setjmp_buffer)) {
+    /* If we get here, the PNG code has signaled an error.
+     * We need to clean up the PNG object and the buffer.
+     */
+    png_destroy_write_struct(&png_write, &info_ptr);
+
+    if (buf_info.buffer != nullptr) {
+      free(buf_info.buffer);
+    }
+
+    STD_TORCH_CHECK(false, err_ptr.pngLastErrorMsg);
+  }
 
   // Set output image information
   auto color_type = channels == 1 ? PNG_COLOR_TYPE_GRAY : PNG_COLOR_TYPE_RGB;
@@ -171,7 +158,7 @@ torch::stable::Tensor encode_png(
   png_write_info(png_write, info_ptr);
 
   auto stride = width * channels;
-  auto ptr = input->const_data_ptr<uint8_t>();
+  auto ptr = input.const_data_ptr<uint8_t>();
 
   // Encode PNG file
   for (int y = 0; y < height; ++y) {
