@@ -392,8 +392,9 @@ def resize(
     antialias: Optional[bool] = True,
 ) -> Tensor:
     r"""Resize the input image to the given size.
-    If the image is torch Tensor, it is expected
-    to have [..., H, W] shape, where ... means an arbitrary number of leading dimensions
+    Tensor images should have shape ``(C, H, W)`` or ``(N, C, H, W)`` for a batch.
+    For a grayscale tensor of shape ``(H, W)``, add a channel dimension with
+    ``img.unsqueeze(0)`` before resizing.
 
     Args:
         img (PIL Image or Tensor): Image to be resized.

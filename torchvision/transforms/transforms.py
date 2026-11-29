@@ -290,8 +290,9 @@ class Normalize(torch.nn.Module):
 
 class Resize(torch.nn.Module):
     """Resize the input image to the given size.
-    If the image is torch Tensor, it is expected
-    to have [..., H, W] shape, where ... means a maximum of two leading dimensions
+    Tensor images should have shape ``(C, H, W)`` or ``(N, C, H, W)`` for a batch.
+    For a grayscale tensor of shape ``(H, W)``, add a channel dimension with
+    ``img.unsqueeze(0)`` before resizing.
 
     Args:
         size (sequence or int): Desired output size. If size is a sequence like
