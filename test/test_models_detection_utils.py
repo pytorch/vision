@@ -2,12 +2,25 @@ import copy
 
 import pytest
 import torch
-from common_utils import assert_equal
+from common_utils import assert_equal, cpu_and_cuda
 from torchvision.models.detection import _utils, backbone_utils
+from torchvision.models.detection.roi_heads import paste_masks_in_image
 from torchvision.models.detection.transform import GeneralizedRCNNTransform
 
 
 class TestModelsDetectionUtils:
+    @pytest.mark.parametrize("device", cpu_and_cuda())
+    def test_paste_masks_clipped_boxes(self, device):
+        boxes = torch.tensor([[-1, -1, 1, 2], [3, 2, 6, 5]], dtype=torch.float32, device=device)
+        masks = torch.ones(2, 1, 2, 2, device=device)
+        masks[1] *= 0.5
+        expected = masks.new_zeros((2, 1, 4, 5))
+        expected[0, :, :3, :2] = 1
+        expected[1, :, 2:, 3:] = 0.5
+        for paste in (paste_masks_in_image, torch.jit.script(paste_masks_in_image)):
+            torch.testing.assert_close(paste(masks, boxes, (4, 5), 0), expected)
+            torch.testing.assert_close(paste(masks[:0], boxes[:0], (4, 5), 0), expected[:0])
+
     def test_balanced_positive_negative_sampler(self):
         sampler = _utils.BalancedPositiveNegativeSampler(4, 0.25)
         # keep all 6 negatives first, then add 3 positives, last two are ignore

@@ -413,7 +413,7 @@ def expand_masks(mask, padding):
 
 
 def paste_mask_in_image(mask, box, im_h, im_w):
-    # type: (Tensor, Tensor, int, int) -> Tensor
+    # type: (Tensor, list[int], int, int) -> Tensor
     TO_REMOVE = 1
     w = int(box[2] - box[0] + TO_REMOVE)
     h = int(box[3] - box[1] + TO_REMOVE)
@@ -493,7 +493,10 @@ def paste_masks_in_image(masks, boxes, img_shape, padding=1):
         return _onnx_paste_masks_in_image_loop(
             masks, boxes, torch.scalar_tensor(im_h, dtype=torch.int64), torch.scalar_tensor(im_w, dtype=torch.int64)
         )[:, None]
-    res = [paste_mask_in_image(m[0], b, im_h, im_w) for m, b in zip(masks, boxes)]
+    # The interpolation sizes and slice bounds are Python integers. Read all boxes
+    # together to avoid synchronizing the device for each coordinate of each mask.
+    coordinates: list[list[int]] = boxes.tolist()
+    res = [paste_mask_in_image(m[0], b, im_h, im_w) for m, b in zip(masks, coordinates)]
     if len(res) > 0:
         ret = torch.stack(res, dim=0)[:, None]
     else:
