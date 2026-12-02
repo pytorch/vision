@@ -2042,6 +2042,29 @@ class TestRotatedBoxIou:
 
     @pytest.mark.parametrize("device", cpu_and_cuda())
     @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+    @pytest.mark.parametrize("scale", [1e-6, 1e-4, 1e-3, 1.0, 1e3])
+    def test_iou_scale_invariance(self, device, dtype, scale):
+        """IoU does not depend on the coordinate units, e.g. normalized vs pixel coordinates."""
+        boxes = torch.tensor(
+            [
+                [2.0, 3.0, 4.0, 4.0, 30.0],
+                [2.0, 3.0, 4.0, 4.0, 0.0],
+                # Shifted by a quarter of the width: intersection 12, union 20
+                [3.0, 3.0, 4.0, 4.0, 0.0],
+            ],
+            dtype=dtype,
+            device=device,
+        )
+        boxes[:, :4] *= scale
+        iou = ops.box_iou(boxes, boxes, fmt="cxcywhr")
+        torch.testing.assert_close(iou.diagonal(), torch.ones(3, device=device), atol=1e-4, rtol=0)
+        assert iou[1, 2].item() == pytest.approx(0.6, abs=1e-4)
+        assert iou[2, 1].item() == pytest.approx(0.6, abs=1e-4)
+        assert iou[0, 1].item() == pytest.approx(iou[1, 0].item(), abs=1e-4)
+        assert 0.6 < iou[0, 1].item() < 1.0
+
+    @pytest.mark.parametrize("device", cpu_and_cuda())
+    @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
     def test_zero_area_box(self, device, dtype):
         """Degenerate rotated box with zero area returns IoU = 0."""
         boxes1 = torch.tensor([[0, 0, 0, 10, 45]], dtype=dtype, device=device)
