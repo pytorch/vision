@@ -1098,6 +1098,18 @@ class TestNMS:
         assert is_eq, err_msg.format(iou)
 
     @needs_cuda
+    @pytest.mark.parametrize("iou, box_iou", ((0.2, 0.2000000015), (0.3, 0.300000006), (0.7, 0.699999994)))
+    def test_nms_gpu_float64_threshold(self, iou, box_iou):
+        # box_iou lies between iou and float32(iou), so rounding the threshold to
+        # float32 flips the decision for float64 boxes.
+        assert min(iou, float(np.float32(iou))) < box_iou < max(iou, float(np.float32(iou)))
+        boxes = torch.tensor([[0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 1.0 / box_iou, 1.0]], dtype=torch.float64)
+        scores = torch.tensor([0.9, 0.8], dtype=torch.float64)
+        expected = [0] if box_iou > iou else [0, 1]
+        assert ops.nms(boxes, scores, iou).tolist() == expected
+        assert ops.nms(boxes.cuda(), scores.cuda(), iou).tolist() == expected
+
+    @needs_cuda
     @pytest.mark.parametrize("iou", (0.2, 0.5, 0.8))
     @pytest.mark.parametrize("dtype", (torch.float, torch.half))
     @pytest.mark.opcheck_only_one()
