@@ -37,15 +37,16 @@ struct AccType<torch::headeronly::Half> {
   using type = float;
 };
 
-template <typename T>
+// The threshold is compared in acc_T, the same type the IoU is computed in, so
+// a double threshold is not rounded to float for float64 boxes.
+template <typename T, typename acc_T = typename AccType<T>::type>
 __device__ inline bool devIoU(
     T const* const a,
     T const* const b,
-    const float threshold) {
+    const acc_T threshold) {
   T left = max(a[0], b[0]), right = min(a[2], b[2]);
   T top = max(a[1], b[1]), bottom = min(a[3], b[3]);
   T width = max(right - left, (T)0), height = max(bottom - top, (T)0);
-  using acc_T = typename AccType<T>::type;
   acc_T interS = (acc_T)width * height;
   acc_T Sa = ((acc_T)a[2] - a[0]) * (a[3] - a[1]);
   acc_T Sb = ((acc_T)b[2] - b[0]) * (b[3] - b[1]);
