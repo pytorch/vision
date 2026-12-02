@@ -376,6 +376,26 @@ single_box_iou_rotated(T const* const box1_raw, T const* const box2_raw) {
     return 0.f;
   }
 
+  // The intersection code uses absolute tolerances (1e-5, 1e-6, 1e-8) that
+  // assume boxes roughly pixel-sized or larger. IoU is scale invariant, so
+  // rescale both boxes so the largest side is 1; otherwise small boxes, e.g.
+  // in normalized coordinates, get wrong IoUs (a box against itself gives
+  // 1/3 or 0).
+  T scale = box1.w;
+  scale = box1.h > scale ? box1.h : scale;
+  scale = box2.w > scale ? box2.w : scale;
+  scale = box2.h > scale ? box2.h : scale;
+  box1.x_ctr /= scale;
+  box1.y_ctr /= scale;
+  box1.w /= scale;
+  box1.h /= scale;
+  box2.x_ctr /= scale;
+  box2.y_ctr /= scale;
+  box2.w /= scale;
+  box2.h /= scale;
+  area1 = box1.w * box1.h;
+  area2 = box2.w * box2.h;
+
   T intersection = rotated_boxes_intersection<T>(box1, box2);
   T iou = intersection / (area1 + area2 - intersection);
   iou = (iou < 0) ? 0 : (iou > 1 ? 1 : iou);
