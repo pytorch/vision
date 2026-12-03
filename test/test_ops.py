@@ -2075,6 +2075,42 @@ class TestRotatedBoxIou:
         iou = ops.box_iou(boxes1, boxes2, fmt="cxcywhr")
         assert iou.shape == (5, 7)
 
+    @pytest.mark.parametrize("device", cpu_and_cuda())
+    @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+    def test_non_contiguous_inputs(self, device, dtype):
+        """Non-contiguous views (expand, strided slice, transpose) must match contiguous results."""
+        base1 = torch.tensor([[10.0, 10.0, 4.0, 4.0, 0.0]], dtype=dtype, device=device)
+        boxes1_exp = base1.expand(17, 5)
+        boxes2 = torch.rand(17, 5, dtype=dtype, device=device) * 15.0 + 1.0
+        boxes2[:, 2:4] = boxes2[:, 2:4].abs() + 1.0
+
+        iou_exp = ops.box_iou(boxes1_exp, boxes2, fmt="cxcywhr")
+        iou_ref = ops.box_iou(boxes1_exp.contiguous(), boxes2, fmt="cxcywhr")
+        torch.testing.assert_close(iou_exp, iou_ref)
+
+        # Strided slice (row step=2) and column-major transposed view
+        boxes_big = torch.rand(20, 5, dtype=dtype, device=device) * 15.0 + 1.0
+        boxes_big[:, 2:4] = boxes_big[:, 2:4].abs() + 1.0
+        boxes1_slice = boxes_big[::2]
+        boxes2_t = boxes2.t().contiguous().t()
+        assert not boxes1_slice.is_contiguous()
+        assert not boxes2_t.is_contiguous()
+        torch.testing.assert_close(
+            ops.box_iou(boxes1_slice, boxes2_t, fmt="cxcywhr"),
+            ops.box_iou(boxes1_slice.contiguous(), boxes2_t.contiguous(), fmt="cxcywhr"),
+        )
+
+    @pytest.mark.parametrize("device", cpu_and_cuda())
+    def test_invalid_box_shapes(self, device):
+        """Invalid rank or trailing dimension raises RuntimeError on both CPU and CUDA."""
+        valid = torch.rand(4, 5, dtype=torch.float32, device=device)
+        with pytest.raises(RuntimeError, match="boxes1"):
+            ops.box_iou(torch.rand(5, dtype=torch.float32, device=device), valid, fmt="cxcywhr")
+        with pytest.raises(RuntimeError, match="boxes1"):
+            ops.box_iou(torch.rand(4, 4, dtype=torch.float32, device=device), valid, fmt="cxcywhr")
+        with pytest.raises(RuntimeError, match="boxes2"):
+            ops.box_iou(valid, torch.rand(4, 4, dtype=torch.float32, device=device), fmt="cxcywhr")
+
     def test_invalid_format(self):
         """Invalid format raises ValueError."""
         boxes = torch.tensor([[0, 0, 10, 10, 0]], dtype=torch.float32)

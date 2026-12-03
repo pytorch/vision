@@ -106,11 +106,28 @@ void launch_box_iou_rotated_cuda_kernel(
 }
 
 Tensor box_iou_rotated_cuda(
-    // input must be contiguous
     const Tensor& boxes1,
     const Tensor& boxes2) {
   STD_TORCH_CHECK(boxes1.is_cuda(), "boxes1 must be a CUDA tensor");
   STD_TORCH_CHECK(boxes2.is_cuda(), "boxes2 must be a CUDA tensor");
+  STD_TORCH_CHECK(
+      boxes1.dim() == 2,
+      "boxes1 should be a 2d tensor, got ",
+      boxes1.dim(),
+      "D");
+  STD_TORCH_CHECK(
+      boxes1.size(1) == 5,
+      "boxes1 should have 5 elements in dimension 1, got ",
+      boxes1.size(1));
+  STD_TORCH_CHECK(
+      boxes2.dim() == 2,
+      "boxes2 should be a 2d tensor, got ",
+      boxes2.dim(),
+      "D");
+  STD_TORCH_CHECK(
+      boxes2.size(1) == 5,
+      "boxes2 should have 5 elements in dimension 1, got ",
+      boxes2.size(1));
   STD_TORCH_CHECK(
       boxes1.scalar_type() == boxes2.scalar_type(),
       "boxes1 and boxes2 must have the same dtype");
@@ -125,6 +142,9 @@ Tensor box_iou_rotated_cuda(
 
   bool transpose = false;
   if (num_boxes1 > 0 && num_boxes2 > 0) {
+    auto boxes1_contiguous = torch::stable::contiguous(boxes1);
+    auto boxes2_contiguous = torch::stable::contiguous(boxes2);
+
     if (num_boxes2 > 65535 * BLOCK_DIM_Y) {
       STD_TORCH_CHECK(
           num_boxes1 <= 65535 * BLOCK_DIM_Y,
@@ -152,11 +172,11 @@ Tensor box_iou_rotated_cuda(
           const scalar_t* data1;
           const scalar_t* data2;
           if (transpose) {
-            data1 = boxes2.const_data_ptr<scalar_t>();
-            data2 = boxes1.const_data_ptr<scalar_t>();
+            data1 = boxes2_contiguous.const_data_ptr<scalar_t>();
+            data2 = boxes1_contiguous.const_data_ptr<scalar_t>();
           } else {
-            data1 = boxes1.const_data_ptr<scalar_t>();
-            data2 = boxes2.const_data_ptr<scalar_t>();
+            data1 = boxes1_contiguous.const_data_ptr<scalar_t>();
+            data2 = boxes2_contiguous.const_data_ptr<scalar_t>();
           }
 
           launch_box_iou_rotated_cuda_kernel<scalar_t>(
