@@ -878,6 +878,26 @@ class TestRoIOpsInvalidInputs:
         with pytest.raises(RuntimeError, match="batch index must be in"):
             self.BACKWARD[op](torch.ones(1, 1, 1, 1), rois, idx)
 
+    @needs_cuda
+    @pytest.mark.parametrize("op", ("roi_pool", "roi_align", "ps_roi_pool", "ps_roi_align"))
+    @pytest.mark.parametrize("batch_ind", (-1, 1))
+    def test_cuda_forward_batch_index(self, op, batch_ind):
+        import subprocess
+        import sys
+
+        code = (
+            "import torch, torchvision.ops as ops\n"
+            f"x = torch.rand(1, 1, 4, 4, device='cuda')\n"
+            f"rois = torch.tensor([[{batch_ind}.0, 0.0, 0.0, 3.0, 3.0]], device='cuda')\n"
+            f"ops.{op}(x, rois, output_size=(1, 1))\n"
+            "torch.cuda.synchronize()\n"
+        )
+        proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        assert proc.returncode != 0
+        assert "rois batch index must be in" in (proc.stdout + proc.stderr) or "device-side assert" in (
+            proc.stdout + proc.stderr
+        )
+
     def test_forward_rois_shape(self):
         with pytest.raises(RuntimeError, match=r"Tensor\[K, 5\]"):
             self.FORWARD["roi_pool"](torch.rand(1, 1, 4, 4), torch.zeros(1, 4))

@@ -6,6 +6,7 @@
 #include <torch/headeronly/core/Dispatch_v2.h>
 #include <torch/headeronly/core/ScalarType.h>
 #include <torch/headeronly/cuda/KernelUtils.h>
+#include <torch/headeronly/macros/Macros.h>
 #include <torch/headeronly/util/Exception.h>
 
 #include <cuda_runtime.h>
@@ -81,6 +82,7 @@ __global__ void ps_roi_align_forward_kernel_impl(
     int nthreads,
     const T* input,
     const T spatial_scale,
+    int batch_size,
     int channels,
     int height,
     int width,
@@ -103,7 +105,14 @@ __global__ void ps_roi_align_forward_kernel_impl(
 
     // [start, end) interval for spatial sampling
     const T* offset_rois = rois + n * 5;
-    int roi_batch_ind = offset_rois[0];
+    T roi_batch_ind_val = offset_rois[0];
+    CUDA_KERNEL_ASSERT_MSG(
+        roi_batch_ind_val >= 0 && roi_batch_ind_val < batch_size,
+        "rois batch index must be in [0, batch_size)");
+    if (!(roi_batch_ind_val >= 0 && roi_batch_ind_val < batch_size)) {
+      continue;
+    }
+    int roi_batch_ind = roi_batch_ind_val;
 
     // Do not using rounding; this implementation detail is critical
     T roi_start_w = offset_rois[1] * spatial_scale - static_cast<T>(0.5);
@@ -215,6 +224,7 @@ __global__ void ps_roi_align_backward_kernel_impl(
     const T* grad_output,
     const int* channel_mapping,
     const T spatial_scale,
+    int batch_size,
     int channels,
     int height,
     int width,
@@ -232,7 +242,14 @@ __global__ void ps_roi_align_backward_kernel_impl(
     int n = index / pooled_width / pooled_height / channels_out;
 
     const T* offset_rois = rois + n * 5;
-    int roi_batch_ind = offset_rois[0];
+    T roi_batch_ind_val = offset_rois[0];
+    CUDA_KERNEL_ASSERT_MSG(
+        roi_batch_ind_val >= 0 && roi_batch_ind_val < batch_size,
+        "rois batch index must be in [0, batch_size)");
+    if (!(roi_batch_ind_val >= 0 && roi_batch_ind_val < batch_size)) {
+      continue;
+    }
+    int roi_batch_ind = roi_batch_ind_val;
 
     // Do not using rounding; this implementation detail is critical
     T roi_start_w = offset_rois[1] * spatial_scale - static_cast<T>(0.5);
@@ -338,6 +355,7 @@ void launch_ps_roi_align_forward_kernel_impl(
     int nthreads,
     const scalar_t* input,
     const scalar_t spatial_scale,
+    int batch_size,
     int channels,
     int height,
     int width,
@@ -352,6 +370,7 @@ void launch_ps_roi_align_forward_kernel_impl(
       nthreads,
       input,
       spatial_scale,
+      batch_size,
       channels,
       height,
       width,
@@ -373,6 +392,7 @@ void launch_ps_roi_align_backward_kernel_impl(
     const scalar_t* grad_output,
     const int* channel_mapping,
     const scalar_t spatial_scale,
+    int batch_size,
     int channels,
     int height,
     int width,
@@ -388,6 +408,7 @@ void launch_ps_roi_align_backward_kernel_impl(
       grad_output,
       channel_mapping,
       spatial_scale,
+      batch_size,
       channels,
       height,
       width,
@@ -423,6 +444,7 @@ std::tuple<Tensor, Tensor> ps_roi_align_forward_kernel(
       input.get_device_index());
 
   auto num_rois = rois.size(0);
+  auto batch_size = input.size(0);
   auto channels = input.size(1);
   auto height = input.size(2);
   auto width = input.size(3);
@@ -465,6 +487,7 @@ std::tuple<Tensor, Tensor> ps_roi_align_forward_kernel(
             output_size,
             input_.const_data_ptr<scalar_t>(),
             spatial_scale,
+            batch_size,
             channels,
             height,
             width,
@@ -544,6 +567,7 @@ Tensor ps_roi_align_backward_kernel(
             grad_.const_data_ptr<scalar_t>(),
             channel_mapping.const_data_ptr<int>(),
             spatial_scale,
+            batch_size,
             channels,
             height,
             width,

@@ -8,6 +8,7 @@
 #include <torch/headeronly/core/Dispatch_v2.h>
 #include <torch/headeronly/core/ScalarType.h>
 #include <torch/headeronly/cuda/KernelUtils.h>
+#include <torch/headeronly/macros/Macros.h>
 #include <torch/headeronly/util/Exception.h>
 
 #include <cuda_runtime.h>
@@ -29,6 +30,7 @@ __global__ void roi_pool_forward_kernel_impl(
     int nthreads,
     const T* input,
     const T spatial_scale,
+    int batch_size,
     int channels,
     int height,
     int width,
@@ -45,7 +47,14 @@ __global__ void roi_pool_forward_kernel_impl(
     int n = index / pooled_width / pooled_height / channels;
 
     const T* offset_rois = rois + n * 5;
-    int roi_batch_ind = offset_rois[0];
+    T roi_batch_ind_val = offset_rois[0];
+    CUDA_KERNEL_ASSERT_MSG(
+        roi_batch_ind_val >= 0 && roi_batch_ind_val < batch_size,
+        "rois batch index must be in [0, batch_size)");
+    if (!(roi_batch_ind_val >= 0 && roi_batch_ind_val < batch_size)) {
+      continue;
+    }
+    int roi_batch_ind = roi_batch_ind_val;
     int roi_start_w = round(offset_rois[1] * spatial_scale);
     int roi_start_h = round(offset_rois[2] * spatial_scale);
     int roi_end_w = round(offset_rois[3] * spatial_scale);
@@ -96,6 +105,7 @@ __global__ void roi_pool_backward_kernel_impl(
     const int* argmax_data,
     int num_rois,
     const T spatial_scale,
+    int batch_size,
     int channels,
     int height,
     int width,
@@ -116,7 +126,14 @@ __global__ void roi_pool_backward_kernel_impl(
     int n = index / pooled_width / pooled_height / channels;
 
     const T* offset_rois = rois + n * 5;
-    int roi_batch_ind = offset_rois[0];
+    T roi_batch_ind_val = offset_rois[0];
+    CUDA_KERNEL_ASSERT_MSG(
+        roi_batch_ind_val >= 0 && roi_batch_ind_val < batch_size,
+        "rois batch index must be in [0, batch_size)");
+    if (!(roi_batch_ind_val >= 0 && roi_batch_ind_val < batch_size)) {
+      continue;
+    }
+    int roi_batch_ind = roi_batch_ind_val;
 
     const int output_offset = n * n_stride + c * c_stride;
     const int* argmax_data_offset =
@@ -147,6 +164,7 @@ void launch_roi_pool_forward_kernel_impl(
     int output_size,
     const scalar_t* input,
     double spatial_scale,
+    int batch_size,
     int channels,
     int height,
     int width,
@@ -159,6 +177,7 @@ void launch_roi_pool_forward_kernel_impl(
       output_size,
       input,
       spatial_scale,
+      batch_size,
       channels,
       height,
       width,
@@ -179,6 +198,7 @@ void launch_roi_pool_backward_kernel_impl(
     const int* argmax_data,
     int num_rois,
     double spatial_scale,
+    int batch_size,
     int channels,
     int height,
     int width,
@@ -197,6 +217,7 @@ void launch_roi_pool_backward_kernel_impl(
       argmax_data,
       num_rois,
       spatial_scale,
+      batch_size,
       channels,
       height,
       width,
@@ -232,6 +253,7 @@ std::tuple<Tensor, Tensor> roi_pool_forward_kernel(
       input.get_device_index());
 
   auto num_rois = rois.size(0);
+  auto batch_size = input.size(0);
   auto channels = input.size(1);
   auto height = input.size(2);
   auto width = input.size(3);
@@ -270,6 +292,7 @@ std::tuple<Tensor, Tensor> roi_pool_forward_kernel(
             output_size,
             input_.const_data_ptr<scalar_t>(),
             spatial_scale,
+            batch_size,
             channels,
             height,
             width,
@@ -350,6 +373,7 @@ Tensor roi_pool_backward_kernel(
             argmax_.const_data_ptr<int>(),
             num_rois,
             spatial_scale,
+            batch_size,
             channels,
             height,
             width,
