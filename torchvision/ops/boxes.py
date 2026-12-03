@@ -14,7 +14,7 @@ from ._box_convert import (
     _box_xyxy_to_xywh,
     _box_xyxyxyxy_to_xywhr,
 )
-from ._utils import _upcast
+from ._utils import _aspect_angle, _upcast
 
 
 def nms(boxes: Tensor, scores: Tensor, iou_threshold: float) -> Tensor:
@@ -463,7 +463,7 @@ def complete_box_iou(boxes1: Tensor, boxes2: Tensor, eps: float = 1e-7) -> Tenso
     w_gt = boxes2[..., None, :, 2] - boxes2[..., None, :, 0]
     h_gt = boxes2[..., None, :, 3] - boxes2[..., None, :, 1]
 
-    v = (4 / (torch.pi**2)) * torch.pow(torch.atan2(w_pred, h_pred + eps) - torch.atan2(w_gt, h_gt + eps), 2)
+    v = (4 / (torch.pi**2)) * torch.pow(_aspect_angle(w_pred, h_pred, eps) - _aspect_angle(w_gt, h_gt, eps), 2)
     with torch.no_grad():
         alpha = v / (1 - iou + v + eps)
     return diou - alpha * v

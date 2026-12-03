@@ -1955,6 +1955,7 @@ class TestCompleteBoxIou(TestIouBase):
         iou.sum().backward()
         assert torch.isfinite(iou).all()
         assert torch.isfinite(boxes1.grad).all()
+        assert boxes1.grad.abs().max() < 10
 
     def test_iou_cartesian(self):
         self._run_cartesian_test(ops.complete_box_iou)
@@ -2347,6 +2348,17 @@ class TestCompleteBoxIouLoss:
         loss.backward()
         assert torch.isfinite(loss)
         assert torch.isfinite(pred.grad).all()
+        
+    @pytest.mark.parametrize("device", cpu_and_cuda())
+    @pytest.mark.parametrize("dtype", [torch.float32, torch.half])
+    def test_point_box_has_bounded_gradient(self, dtype, device):
+        # A point box has no defined aspect ratio, so the CIoU term must not blow up its gradient.
+        pred = torch.tensor([[25.0, 45.0, 25.0, 45.0]], dtype=dtype, device=device, requires_grad=True)
+        target = torch.tensor([[10.0, 20.0, 50.0, 80.0]], dtype=dtype, device=device)
+        loss = ops.complete_box_iou_loss(pred, target, reduction="sum")
+        loss.backward()
+        assert torch.isfinite(loss)
+        assert pred.grad.abs().max() < 10
 
 
 class TestDistanceBoxIouLoss:
