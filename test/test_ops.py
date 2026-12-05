@@ -2348,6 +2348,7 @@ class TestCompleteBoxIouLoss:
         loss.backward()
         assert torch.isfinite(loss)
         assert torch.isfinite(pred.grad).all()
+
     @pytest.mark.parametrize("device", cpu_and_cuda())
     @pytest.mark.parametrize("dtype", [torch.float32, torch.half])
     def test_point_box_has_bounded_gradient(self, dtype, device):
