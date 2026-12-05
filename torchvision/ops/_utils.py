@@ -102,3 +102,12 @@ def _loss_inter_union(
     unionk = (x2 - x1) * (y2 - y1) + (x2g - x1g) * (y2g - y1g) - intsctk
 
     return intsctk, unionk
+
+
+def _aspect_angle(w: Tensor, h: Tensor, eps: float) -> Tensor:
+    # The CIoU aspect-ratio angle atan(w / h), computed as atan2 so a zero height stays finite.
+    # A point box (w == h == 0) has no defined aspect ratio: its angle is 0 and it adds no gradient.
+    # The inner where keeps the gradient of the masked atan2 branch finite.
+    point = (w == 0) & (h == 0)
+    safe_h = torch.where(point, torch.ones_like(h), h)
+    return torch.where(point, torch.zeros_like(w), torch.atan2(w, safe_h + eps))

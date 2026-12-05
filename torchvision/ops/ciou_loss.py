@@ -1,7 +1,7 @@
 import torch
 
 from ..utils import _log_api_usage_once
-from ._utils import _upcast_non_float
+from ._utils import _aspect_angle, _upcast_non_float
 from .diou_loss import _diou_iou_loss
 
 
@@ -57,7 +57,7 @@ def complete_box_iou_loss(
     h_pred = y2 - y1
     w_gt = x2g - x1g
     h_gt = y2g - y1g
-    v = (4 / (torch.pi**2)) * torch.pow((torch.atan(w_gt / h_gt) - torch.atan(w_pred / h_pred)), 2)
+    v = (4 / (torch.pi**2)) * torch.pow((_aspect_angle(w_gt, h_gt, eps) - _aspect_angle(w_pred, h_pred, eps)), 2)
     with torch.no_grad():
         alpha = v / (1 - iou + v + eps)
 
