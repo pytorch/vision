@@ -103,6 +103,7 @@ def _loss_inter_union(
 
     return intsctk, unionk
 
+
 def _aspect_angle(w: Tensor, h: Tensor, eps: float) -> Tensor:
     # The CIoU aspect-ratio angle atan(w / h), computed as atan2 so a zero height stays finite.
     # A point box (w == h == 0) has no defined aspect ratio: its angle is 0 and it adds no gradient.
