@@ -263,6 +263,11 @@ def to_pil_image(pic, mode=None):
     if isinstance(pic, torch.Tensor):
         if pic.ndim == 3:
             pic = pic.permute((1, 2, 0))
+        if pic.is_floating_point():
+            if mode != "F":
+                pic = pic.mul(255).byte()
+            elif pic.dtype in (torch.float16, torch.bfloat16):
+                pic = pic.float()
         pic = pic.numpy(force=True)
     elif not isinstance(pic, np.ndarray):
         raise TypeError(f"pic should be Tensor or ndarray. Got {type(pic)}.")
