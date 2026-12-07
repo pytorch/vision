@@ -773,6 +773,16 @@ class TestToPil:
         for i in range(3):
             torch.testing.assert_close(expected_output[i].numpy(), F.to_tensor(split[i]).squeeze(0).numpy())
 
+    @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16, torch.float64])
+    def test_low_precision_float_tensor_to_pil_image(self, dtype):
+        img_data = torch.rand(3, 8, 8, dtype=torch.float32)
+        expected = transforms.ToPILImage()(img_data)
+        img = transforms.ToPILImage()(img_data.to(dtype))
+        assert img.mode == "RGB"
+        expected_bytes = img_data.to(dtype).mul(255).byte().permute(1, 2, 0).numpy()
+        torch.testing.assert_close(torch.from_numpy(np.asarray(img)), torch.from_numpy(expected_bytes))
+        assert expected.size == img.size
+
     def test_3_channel_tensor_to_pil_image_error(self):
         img_data = torch.Tensor(3, 4, 4).uniform_()
         error_message_3d = r"Only modes \['RGB', 'YCbCr', 'HSV'\] are supported for 3D inputs"
