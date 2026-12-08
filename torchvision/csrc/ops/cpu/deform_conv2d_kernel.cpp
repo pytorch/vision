@@ -99,7 +99,9 @@ scalar_t bilinear_interpolate(
     int width,
     scalar_t h,
     scalar_t w) {
-  if (h <= -1 || height <= h || w <= -1 || width <= w) {
+  // Positive form of the range test: a NaN coordinate fails every comparison,
+  // so NaN and infinities are rejected before the float-to-int casts below.
+  if (!(h > -1 && h < height && w > -1 && w < width)) {
     return 0;
   }
 
@@ -332,6 +334,10 @@ void deformable_col2im_kernel(
     const scalar_t y = (out_y * stride_h - pad_h) + i * dilation_h + offset_h;
     const scalar_t x = (out_x * stride_w - pad_w) + j * dilation_w + offset_w;
 
+    if (!(y > -1 && y < height && x > -1 && x < width)) {
+      continue;
+    }
+
     for (int dy = -1; dy <= 1; dy++) {
       for (int dx = -1; dx <= 1; dx++) {
         int yp = int(y) + dy;
@@ -523,8 +529,13 @@ void deformable_col2im_coord_kernel(
       scalar_t y = (out_y * stride_h - pad_h) + i * dilation_h + offset_h;
       scalar_t x = (out_x * stride_w - pad_w) + j * dilation_w + offset_w;
 
-      const scalar_t weight =
-          get_coordinate_weight(im_ptr, height, width, y, x, is_y_direction);
+      // Positive form of [-1, height) x [-1, width): rejects NaN, infinities,
+      // and out-of-domain coordinates before get_coordinate_weight converts
+      // floor(y)/floor(x) to int, while delegating [-1, height) x [-1, width)
+      // unchanged to get_coordinate_weight.
+      const scalar_t weight = (y >= -1 && y < height && x >= -1 && x < width)
+          ? get_coordinate_weight(im_ptr, height, width, y, x, is_y_direction)
+          : static_cast<scalar_t>(0);
       grad_offset_val += mask_value * weight * col_ptr[col_pos];
 
       if (use_mask && is_y_direction) {
