@@ -758,6 +758,27 @@ def test_roi_pooling_grad_sum(device, op):
     torch.testing.assert_close(grad.sum(), output.new_tensor(output.numel()))
 
 
+@needs_cuda
+@pytest.mark.parametrize("op, extra_args", (("ps_roi_pool", ()), ("ps_roi_align", (1,))))
+def test_ps_roi_backward_non_contiguous_channel_mapping(op, extra_args):
+    x = torch.zeros(1, 4, 4, 4, device="cuda")
+    rois = torch.tensor([[0.0, 0.0, 0.0, 3.0, 3.0]], device="cuda")
+    forward = getattr(torch.ops.torchvision, op)
+    backward = getattr(torch.ops.torchvision, f"_{op}_backward")
+    args = (1.0, 2, 2, *extra_args)
+    output, channel_mapping = forward(x, rois, *args)
+    grad = torch.ones_like(output)
+
+    # Interleave the mapping with zeros, which are valid channel indices.
+    strided_mapping = channel_mapping.new_zeros((*channel_mapping.shape, 2))[..., 0]
+    strided_mapping.copy_(channel_mapping)
+    assert not strided_mapping.is_contiguous()
+
+    expected = backward(grad, rois, channel_mapping, *args, *x.shape)
+    actual = backward(grad, rois, strided_mapping, *args, *x.shape)
+    torch.testing.assert_close(actual, expected)
+
+
 @pytest.mark.parametrize(
     "op",
     (
