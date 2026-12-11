@@ -349,6 +349,7 @@ Tensor ps_roi_pool_backward_kernel(
   int channels_out = channels / (pooled_height * pooled_width);
 
   auto grad_ = torch::stable::contiguous(grad);
+  auto channel_mapping_ = torch::stable::contiguous(channel_mapping);
   auto rois_ = torch::stable::contiguous(rois);
   THO_DISPATCH_V2(
       grad.scalar_type(),
@@ -360,7 +361,7 @@ Tensor ps_roi_pool_backward_kernel(
             stream,
             grad.numel(),
             grad_.const_data_ptr<scalar_t>(),
-            channel_mapping.const_data_ptr<int>(),
+            channel_mapping_.const_data_ptr<int>(),
             num_rois,
             spatial_scale,
             channels,
