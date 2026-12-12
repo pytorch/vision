@@ -986,6 +986,16 @@ class TestMultiScaleRoIAlign:
         assert len(graph_node_names[0]) == len(graph_node_names[1])
         assert len(graph_node_names[0]) == 1 + op_obj.n_inputs
 
+    @pytest.mark.parametrize("image_shape", [(100, 100), (33, 100), (11, 100), (100, 11)])
+    def test_infer_scales_oblong_image(self, image_shape):
+        # Features of an image padded to a multiple of 32, as done by the detection models
+        padded_shape = [-(-size // 32) * 32 for size in image_shape]
+        strides = (4, 8, 16, 32)
+        features = {str(i): torch.rand(1, 8, padded_shape[0] // s, padded_shape[1] // s) for i, s in enumerate(strides)}
+        pooler = self.make_obj(list(features))
+        pooler(features, [torch.tensor([[0.0, 0.0, 10.0, 10.0]])], [image_shape])
+        assert pooler.scales == [1 / s for s in strides]
+
 
 class TestNMS:
     def _reference_nms(self, boxes, scores, iou_threshold):

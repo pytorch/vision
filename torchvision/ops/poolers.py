@@ -98,12 +98,10 @@ def _convert_to_roi_format(boxes: list[Tensor]) -> Tensor:
 def _infer_scale(feature: Tensor, original_size: list[int]) -> float:
     # assumption: the scale is of the form 2 ** (-k), with k integer
     size = feature.shape[-2:]
-    possible_scales: list[float] = []
-    for s1, s2 in zip(size, original_size):
-        approx_scale = float(s1) / float(s2)
-        scale = 2 ** float(torch.tensor(approx_scale).log2().round())
-        possible_scales.append(scale)
-    return possible_scales[0]
+    # the longer side has the smallest relative error from the padding of the feature map
+    i = 0 if original_size[0] >= original_size[1] else 1
+    approx_scale = float(size[i]) / float(original_size[i])
+    return 2 ** float(torch.tensor(approx_scale).log2().round())
 
 
 @torch.fx.wrap
