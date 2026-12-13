@@ -57,10 +57,10 @@ def check_integrity(fpath: Union[str, pathlib.Path], md5: Optional[str] = None) 
 
 def _get_redirect_url(url: str, max_hops: int = 3) -> str:
     initial_url = url
-    headers = {"Method": "HEAD", "User-Agent": USER_AGENT}
+    headers = {"User-Agent": USER_AGENT}
 
     for _ in range(max_hops + 1):
-        with urllib.request.urlopen(urllib.request.Request(url, headers=headers)) as response:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers, method="HEAD")) as response:
             if response.url == url or response.url is None:
                 return url
 
@@ -314,7 +314,9 @@ def _decompress(
         raise RuntimeError(f"Couldn't detect a compression from suffix {suffix}.")
 
     if to_path is None:
-        to_path = pathlib.Path(os.fspath(from_path).replace(suffix, archive_type if archive_type is not None else ""))
+        to_path = pathlib.Path(
+            os.fspath(from_path).removesuffix(suffix) + (archive_type if archive_type is not None else "")
+        )
 
     # We don't need to check for a missing key here, since this was already done in _detect_file_type()
     compressed_file_opener = _COMPRESSED_FILE_OPENERS[compression]
