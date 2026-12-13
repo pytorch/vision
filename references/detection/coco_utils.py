@@ -26,7 +26,7 @@ def convert_coco_poly_to_mask(segmentations, height, width):
 
 
 class ConvertCocoPolysToMask:
-    def __init__(self, with_masks=False):
+    def __init__(self, with_masks=True):
         self.with_masks = with_masks
 
     def __call__(self, image, target):
