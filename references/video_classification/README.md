@@ -75,22 +75,19 @@ Input data augmentations at validation time (with optional parameters):
 4. Center Crop (crop size value above)
 5. Convert BCHW to CBHW
 
-This translates in the following set of command-line arguments. Please note that `--batch-size` parameter controls the
-batch size per GPU. Moreover, note that our default `--lr` is configured for 64 GPUs which is how many we used for the 
-Video resnet models:
+The following arguments match the Video ResNet training settings for 64 GPUs. The batch size is per GPU.
+For temporal jittering, the sampler selects up to five 16-frame clips per video. After 10 epochs of linear
+warmup, the learning rate drops by a factor of 10 at epochs 20, 30, and 40.
+
 ```
-# number of frames per clip
---clip_len 16 \ 
+--clip-len 16 \
 --frame-rate 15 \
-# allow for temporal jittering
---clips_per_video 5 \
+--clips-per-video 5 \
 --batch-size 24 \
 --epochs 45 \
 --lr 0.64 \
-# we use 10 epochs for linear warmup
 --lr-warmup-epochs 10 \
-# learning rate is decayed at 20, 30, and 40 epoch by a factor of 10
---lr-milestones 20, 30, 40 \
+--lr-milestones 20 30 40 \
 --lr-gamma 0.1 \
 --train-resize-size 128 171 \
 --train-crop-size 112 112 \
