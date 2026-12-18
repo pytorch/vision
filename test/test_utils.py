@@ -407,6 +407,10 @@ def test_draw_segmentation_masks_errors(device):
     with pytest.raises(ValueError, match="must have the same height and width"):
         masks_bad_shape = torch.randint(0, 2, size=(h + 4, w), dtype=torch.bool)
         utils.draw_segmentation_masks(image=img, masks=masks_bad_shape)
+    with pytest.raises(ValueError, match="alpha must be between 0 and 1"):
+        utils.draw_segmentation_masks(image=img, masks=masks, alpha=1.5)
+    with pytest.raises(ValueError, match="alpha must be between 0 and 1"):
+        utils.draw_segmentation_masks(image=img, masks=masks, alpha=-0.1)
     with pytest.raises(ValueError, match="Number of colors must be equal or larger than the number of objects"):
         utils.draw_segmentation_masks(image=img, masks=masks, colors=[])
     with pytest.raises(ValueError, match="colors must be a tuple or a string, or a list thereof"):
