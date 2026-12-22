@@ -249,7 +249,9 @@ kernel void nms(constant  T        * dev_boxes     [[buffer(0)]],
       min(n_boxes - col_start * nmsThreadsPerBlock, nmsThreadsPerBlock);
 
   threadgroup T block_boxes[nmsThreadsPerBlock];
-  block_boxes[tid] = dev_boxes[nmsThreadsPerBlock * col_start + tid];
+  if (tid < col_size) {
+    block_boxes[tid] = dev_boxes[nmsThreadsPerBlock * col_start + tid];
+  }
   threadgroup_barrier(mem_flags::mem_threadgroup);
 
   if (tid < row_size) {
