@@ -635,9 +635,10 @@ kernel void roi_pool(
     constant int64_t & pooled_width  [[buffer(9)]],
     constant float   & spatial_scale [[buffer(10)]],
     uint2     tgid   [[threadgroup_position_in_grid]],
+    uint2     tgpg   [[threadgroups_per_grid]],
     uint2     tptg   [[threads_per_threadgroup]],
     uint2     tid2   [[thread_position_in_threadgroup]]){
-  MPS_1D_KERNEL_LOOP(index, output_size, 1) {
+  MPS_1D_KERNEL_LOOP(index, output_size, tgpg.x) {
     // (n, c, ph, pw) is an element in the pooled output
     integer_t pw = index % pooled_width;
     integer_t ph = (index / pooled_width) % pooled_height;
@@ -705,6 +706,7 @@ kernel void roi_pool<DTYPE, INT_DTYPE>(                 \
   constant int64_t & pooled_width  [[buffer(9)]],       \
   constant float   & spatial_scale [[buffer(10)]],      \
   uint2     tgid   [[threadgroup_position_in_grid]],    \
+  uint2     tgpg   [[threadgroups_per_grid]],           \
   uint2     tptg   [[threads_per_threadgroup]],         \
   uint2     tid2   [[thread_position_in_threadgroup]]);
 
@@ -793,9 +795,10 @@ kernel void ps_roi_align(
     constant int64_t & channels_out    [[buffer(11)]],
     constant float   & spatial_scale   [[buffer(12)]],
     uint2     tgid   [[threadgroup_position_in_grid]],
+    uint2     tgpg   [[threadgroups_per_grid]],
     uint2     tptg   [[threads_per_threadgroup]],
     uint2     tid2   [[thread_position_in_threadgroup]]){
-  MPS_1D_KERNEL_LOOP(index, output_size, 1) {
+  MPS_1D_KERNEL_LOOP(index, output_size, tgpg.x) {
     // (n, c_out, ph, pw) is an element in the pooled output
     integer_t pw = index % pooled_width;
     integer_t ph = (index / pooled_width) % pooled_height;
@@ -872,6 +875,7 @@ kernel void ps_roi_align<DTYPE, INT_DTYPE>(             \
   constant int64_t & channels_out    [[buffer(11)]],    \
   constant float   & spatial_scale   [[buffer(12)]],    \
   uint2     tgid   [[threadgroup_position_in_grid]],    \
+  uint2     tgpg   [[threadgroups_per_grid]],           \
   uint2     tptg   [[threads_per_threadgroup]],         \
   uint2     tid2   [[thread_position_in_threadgroup]]);
 
@@ -1014,9 +1018,10 @@ kernel void ps_roi_pool(
     constant int64_t & channels_out    [[buffer(10)]],
     constant float   & spatial_scale   [[buffer(11)]],
     uint2     tgid   [[threadgroup_position_in_grid]],
+    uint2     tgpg   [[threadgroups_per_grid]],
     uint2     tptg   [[threads_per_threadgroup]],
     uint2     tid2   [[thread_position_in_threadgroup]]){
-  MPS_1D_KERNEL_LOOP(index, output_size, 1) {
+  MPS_1D_KERNEL_LOOP(index, output_size, tgpg.x) {
     // (n, c_out, ph, pw) is an element in the pooled output
     integer_t pw = index % pooled_width;
     integer_t ph = (index / pooled_width) % pooled_height;
@@ -1085,6 +1090,7 @@ kernel void ps_roi_pool<DTYPE, INT_DTYPE>(            \
   constant int64_t & channels_out    [[buffer(10)]],  \
   constant float   & spatial_scale   [[buffer(11)]],  \
   uint2    tgid   [[threadgroup_position_in_grid]],   \
+  uint2    tgpg   [[threadgroups_per_grid]],          \
   uint2    tptg   [[threads_per_threadgroup]],        \
   uint2    tid2   [[thread_position_in_threadgroup]]);
 
