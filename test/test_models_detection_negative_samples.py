@@ -2,9 +2,11 @@ import pytest
 import torch
 import torchvision.models
 from common_utils import assert_equal
+from torchvision.models.detection.anchor_utils import DefaultBoxGenerator
 from torchvision.models.detection.faster_rcnn import FastRCNNPredictor, TwoMLPHead
 from torchvision.models.detection.roi_heads import RoIHeads
 from torchvision.models.detection.rpn import AnchorGenerator, RegionProposalNetwork, RPNHead
+from torchvision.models.detection.ssd import SSD
 from torchvision.ops import MultiScaleRoIAlign
 
 
@@ -161,6 +163,33 @@ class TestModelsDetectionNegativeSamples:
         loss_dict = model(images, targets)
 
         assert_equal(loss_dict["bbox_regression"], torch.tensor(0.0))
+
+    # With one positive, only the easiest negative (index 2) is left out.
+    # With two or more positives the quota exceeds the remaining background.
+    @pytest.mark.parametrize(
+        "num_foreground, selected", [(0, []), (1, [0, 1, 3, 4]), (2, [0, 1, 2, 3, 4]), (5, [0, 1, 2, 3, 4])]
+    )
+    def test_ssd_hard_negative_sampling(self, num_foreground, selected):
+        model = SSD(torch.nn.Identity(), DefaultBoxGenerator([[]]), (300, 300), num_classes=2, head=torch.nn.Identity())
+        boxes = torch.tensor([[0.0, 0.0, 1.0, 1.0]])
+        targets = [{"boxes": boxes, "labels": torch.ones(1, dtype=torch.int64)}]
+        matched = torch.full((5,), -1, dtype=torch.int64)
+        matched[:num_foreground] = 0
+        logits = torch.tensor([[[0.0, 0.0], [0.0, 2.0], [0.0, -1.0], [0.0, 1.0], [0.0, 3.0]]], requires_grad=True)
+        losses = model.compute_loss(
+            targets,
+            {"bbox_regression": torch.zeros(1, 5, 4), "cls_logits": logits},
+            [boxes.repeat(5, 1)],
+            [matched],
+        )
+
+        labels = (matched >= 0).long()
+        expected = torch.nn.functional.cross_entropy(logits[0, selected], labels[selected], reduction="sum")
+        expected = expected / max(1, num_foreground)
+        assert_equal(losses["classification"], expected)
+        expected_grad = torch.autograd.grad(expected, logits)[0]
+        losses["classification"].backward()
+        assert_equal(logits.grad, expected_grad)
 
 
 if __name__ == "__main__":
