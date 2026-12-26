@@ -520,6 +520,12 @@ def test_resnet_dilation(dilate_layer_2, dilate_layer_3, dilate_layer_4):
     assert out.shape == (1, 2048, 7 * f, 7 * f)
 
 
+def test_efficientnet_num_classes_zero():
+    # num_classes=0 used to divide by the classifier width during init
+    model = models.efficientnet_b0(weights=None, num_classes=0)
+    assert model.classifier[-1].out_features == 0
+
+
 def test_mobilenet_v2_residual_setting():
     model = models.mobilenet_v2(inverted_residual_setting=[[1, 16, 1, 1], [6, 24, 2, 2]])
     model.eval()
