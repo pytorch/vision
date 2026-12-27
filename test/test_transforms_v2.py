@@ -4942,6 +4942,50 @@ class TestPad:
         assert_equal(actual, expected)
 
 
+class TestPadToSquare:
+    @pytest.mark.parametrize("make_input", [make_image_tensor, make_image_pil, make_image, make_video])
+    @pytest.mark.parametrize(
+        ("size", "padding"),
+        [
+            ((5, 8), [0, 1, 0, 2]),
+            ((8, 5), [1, 0, 2, 0]),
+            ((4, 8), [0, 2, 0, 2]),
+            ((5, 5), [0, 0, 0, 0]),
+        ],
+    )
+    def test_transform(self, make_input, size, padding):
+        input = make_input(size)
+        output = check_transform(transforms.PadToSquare(), input)
+        assert_equal(output, F.pad(input, padding))
+
+    @pytest.mark.parametrize("padding_mode", ["edge", "reflect", "symmetric"])
+    def test_padding_mode(self, padding_mode):
+        image = make_image((8, 5))
+        output = transforms.PadToSquare(padding_mode=padding_mode)(image)
+        assert_equal(output, F.pad(image, [1, 0, 2, 0], padding_mode=padding_mode))
+
+    def test_sample(self):
+        size = (5, 8)
+        image, mask = make_image(size), make_segmentation_mask(size)
+        boxes, keypoints = make_bounding_boxes(size), make_keypoints(size)
+        transform = transforms.PadToSquare(fill={tv_tensors.Image: (1, 2, 3), tv_tensors.Mask: 255})
+        out_image, out_mask, out_boxes, out_keypoints = transform(image, mask, boxes, keypoints)
+
+        assert_equal(out_image, F.pad(image, [0, 1, 0, 2], fill=[1, 2, 3]))
+        assert_equal(out_mask, F.pad(mask, [0, 1, 0, 2], fill=255))
+        assert out_boxes.canvas_size == out_keypoints.canvas_size == (8, 8)
+        assert_equal(out_boxes, boxes + torch.tensor([0, 1, 0, 1]))
+        assert_equal(out_keypoints, keypoints + torch.tensor([0, 1]))
+
+    def test_transform_errors(self):
+        with pytest.raises(TypeError, match="Got inappropriate fill arg"):
+            transforms.PadToSquare(fill="abc")
+        with pytest.raises(ValueError, match="Padding mode should be either"):
+            transforms.PadToSquare(padding_mode="abc")
+        with pytest.raises(ValueError, match="Found multiple HxW dimensions"):
+            transforms.PadToSquare()(make_image((5, 8)), make_segmentation_mask((8, 5)))
+
+
 class TestCenterCrop:
     INPUT_SIZE = (17, 11)
     OUTPUT_SIZES = [(3, 5), (5, 3), (4, 4), (21, 9), (13, 15), (19, 14), 3, (4,), [5], INPUT_SIZE]
