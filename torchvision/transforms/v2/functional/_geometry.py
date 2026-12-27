@@ -996,6 +996,33 @@ def _affine_image_pil(
     return _FP.affine(image, matrix, interpolation=pil_modes_mapping[interpolation], fill=fill)
 
 
+def _compute_expanded_output_size(
+    canvas_size: tuple[int, int],
+    angle: float,
+    translate: list[float],
+    scale: float,
+    shear: list[float],
+    center: list[float],
+    is_default_center: bool,
+) -> tuple[int, int]:
+    height, width = canvas_size
+    is_pure_rotation = (
+        is_default_center
+        and translate[0] == 0.0
+        and translate[1] == 0.0
+        and scale == 1.0
+        and shear[0] == 0.0
+        and shear[1] == 0.0
+    )
+    if is_pure_rotation and angle % 180 == 0:
+        return width, height
+    if is_pure_rotation and angle % 180 == 90:
+        return height, width
+    size_center = [center[0] - width * 0.5, center[1] - height * 0.5]
+    affine_vector = _get_inverse_affine_matrix(size_center, angle, translate, scale, shear)
+    return _compute_affine_output_size(affine_vector, width, height)
+
+
 # TODO: Consider merging/unifying this with the bbox implementation
 def _affine_keypoints_with_expand(
     keypoints: torch.Tensor,
@@ -1020,6 +1047,7 @@ def _affine_keypoints_with_expand(
         angle, translate, scale, shear, InterpolationMode.NEAREST, center
     )
 
+    is_default_center = center is None
     if center is None:
         height, width = canvas_size
         center = [width * 0.5, height * 0.5]
@@ -1042,26 +1070,16 @@ def _affine_keypoints_with_expand(
     transformed_points = torch.matmul(points, transposed_affine_matrix)
 
     if expand:
-        # Compute minimum point for transformed image frame:
-        # Points are Top-Left, Top-Right, Bottom-Left, Bottom-Right points.
         height, width = canvas_size
-        points = torch.tensor(
-            [
-                [0.0, 0.0, 1.0],
-                [0.0, float(height), 1.0],
-                [float(width), float(height), 1.0],
-                [float(width), 0.0, 1.0],
-            ],
+        new_width, new_height = _compute_expanded_output_size(
+            canvas_size, angle, translate, scale, shear, center, is_default_center
+        )
+        offset = torch.tensor(
+            [[(new_width - width) * 0.5, (new_height - height) * 0.5]],
             dtype=dtype,
             device=device,
         )
-        new_points = torch.matmul(points, transposed_affine_matrix)
-        tr = torch.amin(new_points, dim=0, keepdim=True)
-        # Translate keypoints
-        transformed_points.sub_(tr)
-        # Estimate meta-data for image with inverted=True
-        affine_vector = _get_inverse_affine_matrix(center, angle, translate, scale, shear)
-        new_width, new_height = _compute_affine_output_size(affine_vector, width, height)
+        transformed_points.add_(offset)
         canvas_size = (new_height, new_width)
 
     out_keypoints = transformed_points.reshape(original_shape)
@@ -1144,6 +1162,7 @@ def _affine_bounding_boxes_with_expand(
         angle, translate, scale, shear, InterpolationMode.NEAREST, center
     )
 
+    is_default_center = center is None
     if center is None:
         height, width = canvas_size
         center = [width * 0.5, height * 0.5]
@@ -1180,26 +1199,16 @@ def _affine_bounding_boxes_with_expand(
         out_bboxes = torch.cat([out_bbox_mins, out_bbox_maxs], dim=1)
 
     if expand:
-        # Compute minimum point for transformed image frame:
-        # Points are Top-Left, Top-Right, Bottom-Left, Bottom-Right points.
         height, width = canvas_size
-        points = torch.tensor(
-            [
-                [0.0, 0.0, 1.0],
-                [0.0, float(height), 1.0],
-                [float(width), float(height), 1.0],
-                [float(width), 0.0, 1.0],
-            ],
+        new_width, new_height = _compute_expanded_output_size(
+            canvas_size, angle, translate, scale, shear, center, is_default_center
+        )
+        offset = torch.tensor(
+            [[(new_width - width) * 0.5, (new_height - height) * 0.5]],
             dtype=bounding_boxes.dtype,
             device=device,
         )
-        new_points = torch.matmul(points, transposed_affine_matrix)
-        tr = torch.amin(new_points, dim=0, keepdim=True)
-        # Translate bounding boxes
-        out_bboxes.sub_(tr.repeat((1, 4 if is_rotated else 2)))
-        # Estimate meta-data for image with inverted=True
-        affine_vector = _get_inverse_affine_matrix(center, angle, translate, scale, shear)
-        new_width, new_height = _compute_affine_output_size(affine_vector, width, height)
+        out_bboxes.add_(offset.repeat((1, 4 if is_rotated else 2)))
         canvas_size = (new_height, new_width)
 
     out_bboxes = clamp_bounding_boxes(

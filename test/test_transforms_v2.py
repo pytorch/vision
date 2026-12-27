@@ -2227,30 +2227,18 @@ class TestRotate:
         mae = (actual.float() - expected.float()).abs().mean()
         assert mae < 1 if interpolation == "nearest" else 6
 
-    def _compute_output_canvas_size(self, *, expand, canvas_size, affine_matrix):
+    def _compute_output_canvas_size(self, *, expand, canvas_size, angle, center):
         if not expand:
             return canvas_size, (0.0, 0.0)
 
         input_height, input_width = canvas_size
-
-        input_image_frame = np.array(
-            [
-                [0.0, 0.0, 1.0],
-                [0.0, input_height, 1.0],
-                [input_width, input_height, 1.0],
-                [input_width, 0.0, 1.0],
-            ],
-            dtype=np.float64,
+        output_height, output_width = F.get_size(
+            F.rotate(torch.empty((1, *canvas_size), dtype=torch.uint8), angle=angle, expand=True, center=center)
         )
-        output_image_frame = np.matmul(input_image_frame, affine_matrix.astype(input_image_frame.dtype).T)
-
-        recenter_x = float(np.min(output_image_frame[:, 0]))
-        recenter_y = float(np.min(output_image_frame[:, 1]))
-
-        output_width = int(np.max(output_image_frame[:, 0]) - recenter_x)
-        output_height = int(np.max(output_image_frame[:, 1]) - recenter_y)
-
-        return (output_height, output_width), (recenter_x, recenter_y)
+        return (output_height, output_width), (
+            (input_width - output_width) * 0.5,
+            (input_height - output_height) * 0.5,
+        )
 
     def _recenter_bounding_boxes_after_expand(self, bounding_boxes, *, recenter_xy):
         x, y = recenter_xy
@@ -2270,6 +2258,7 @@ class TestRotate:
         )
 
     def _reference_rotate_bounding_boxes(self, bounding_boxes, *, angle, expand, center):
+        orig_center = center
         if center is None:
             center = [s * 0.5 for s in bounding_boxes.canvas_size[::-1]]
         cx, cy = center
@@ -2284,7 +2273,7 @@ class TestRotate:
         )
 
         new_canvas_size, recenter_xy = self._compute_output_canvas_size(
-            expand=expand, canvas_size=bounding_boxes.canvas_size, affine_matrix=affine_matrix
+            expand=expand, canvas_size=bounding_boxes.canvas_size, angle=angle, center=orig_center
         )
 
         helper = (
@@ -2310,7 +2299,7 @@ class TestRotate:
 
         actual = F.rotate(bounding_boxes, angle=angle, expand=expand, center=center)
         expected = self._reference_rotate_bounding_boxes(bounding_boxes, angle=angle, expand=expand, center=center)
-        torch.testing.assert_close(F.get_size(actual), F.get_size(expected), atol=2 if expand else 0, rtol=0)
+        torch.testing.assert_close(F.get_size(actual), F.get_size(expected), atol=0, rtol=0)
         torch.testing.assert_close(actual, expected)
 
     @pytest.mark.parametrize("format", list(tv_tensors.BoundingBoxFormat))
@@ -2329,7 +2318,7 @@ class TestRotate:
         actual = transform(bounding_boxes)
 
         expected = self._reference_rotate_bounding_boxes(bounding_boxes, **params, expand=expand, center=center)
-        torch.testing.assert_close(F.get_size(actual), F.get_size(expected), atol=2 if expand else 0, rtol=0)
+        torch.testing.assert_close(F.get_size(actual), F.get_size(expected), atol=0, rtol=0)
         torch.testing.assert_close(actual, expected)
 
     def _recenter_keypoints_after_expand(self, keypoints, *, recenter_xy):
@@ -2340,6 +2329,7 @@ class TestRotate:
         )
 
     def _reference_rotate_keypoints(self, keypoints, *, angle, expand, center):
+        orig_center = center
         if center is None:
             center = [s * 0.5 for s in keypoints.canvas_size[::-1]]
         cx, cy = center
@@ -2354,7 +2344,7 @@ class TestRotate:
         )
 
         new_canvas_size, recenter_xy = self._compute_output_canvas_size(
-            expand=expand, canvas_size=keypoints.canvas_size, affine_matrix=affine_matrix
+            expand=expand, canvas_size=keypoints.canvas_size, angle=angle, center=orig_center
         )
 
         output = reference_affine_keypoints_helper(
@@ -2376,7 +2366,7 @@ class TestRotate:
         expected = self._reference_rotate_keypoints(keypoints, angle=angle, expand=expand, center=center)
 
         torch.testing.assert_close(actual, expected)
-        torch.testing.assert_close(F.get_size(actual), F.get_size(expected), atol=2 if expand else 0, rtol=0)
+        torch.testing.assert_close(F.get_size(actual), F.get_size(expected), atol=0, rtol=0)
 
     @pytest.mark.parametrize("expand", [False, True])
     @pytest.mark.parametrize("center", _CORRECTNESS_AFFINE_KWARGS["center"])
@@ -2395,7 +2385,7 @@ class TestRotate:
         expected = self._reference_rotate_keypoints(keypoints, **params, expand=expand, center=center)
 
         torch.testing.assert_close(actual, expected)
-        torch.testing.assert_close(F.get_size(actual), F.get_size(expected), atol=2 if expand else 0, rtol=0)
+        torch.testing.assert_close(F.get_size(actual), F.get_size(expected), atol=0, rtol=0)
 
     @pytest.mark.parametrize("degrees", _EXHAUSTIVE_TYPE_TRANSFORM_AFFINE_RANGES["degrees"])
     @pytest.mark.parametrize("seed", list(range(10)))
@@ -2443,6 +2433,77 @@ class TestRotate:
         expected = F.to_image(F.rotate(F.to_pil_image(image), angle=angle, expand=expand))
 
         torch.testing.assert_close(actual, expected)
+
+    def test_expand_alignment_with_rotated_image(self):
+        # Non-regression test for https://github.com/pytorch/vision/issues/9808
+        def _centroid(img_2d):
+            ys, xs = torch.meshgrid(*[torch.arange(n) + 0.5 for n in img_2d.shape], indexing="ij")
+            total = img_2d.sum()
+            return float((img_2d * xs).sum() / total), float((img_2d * ys).sum() / total)
+
+        image = torch.zeros(1, 100, 120)
+        image[:, 20:29, 80:89] = 1
+        image = tv_tensors.Image(image)
+        box_xyxy = tv_tensors.BoundingBoxes([[80.0, 20.0, 89.0, 29.0]], format="XYXY", canvas_size=(100, 120))
+        box_rot = tv_tensors.BoundingBoxes(
+            [[84.5, 24.5, 9.0, 9.0, 0.0]], format="CXCYWHR", canvas_size=(100, 120)
+        )
+        keypoint = tv_tensors.KeyPoints([[84.5, 24.5]], canvas_size=(100, 120))
+
+        for angle in [*range(1, 90), 0, 90, 135, 180, 270]:
+            rot_img = F.rotate(image, angle, interpolation=transforms.InterpolationMode.BILINEAR, expand=True)[0]
+            expected_size = tuple(F.get_size(rot_img))
+            sx, sy = _centroid(rot_img)
+
+            out_xyxy = F.rotate(box_xyxy, angle, expand=True)
+            out_rot = F.rotate(box_rot, angle, expand=True)
+            out_kp = F.rotate(keypoint, angle, expand=True)
+
+            assert out_xyxy.canvas_size == expected_size
+            assert out_rot.canvas_size == expected_size
+            assert out_kp.canvas_size == expected_size
+
+            x1, y1, x2, y2 = out_xyxy[0].tolist()
+            cx, cy = out_rot[0, :2].tolist()
+            kx, ky = out_kp[0].tolist()
+            assert max(abs((x1 + x2) * 0.5 - sx), abs((y1 + y2) * 0.5 - sy)) < 0.1
+            assert max(abs(cx - sx), abs(cy - sy)) < 0.1
+            assert max(abs(kx - sx), abs(ky - sy)) < 0.1
+
+        for angle in [10, 34, 45]:
+            rot_img = F.rotate(
+                image, angle, interpolation=transforms.InterpolationMode.BILINEAR, expand=True, center=[60.0, 40.0]
+            )[0]
+            expected_size = tuple(F.get_size(rot_img))
+            sx, sy = _centroid(rot_img)
+
+            out_xyxy = F.rotate(box_xyxy, angle, expand=True, center=[60.0, 40.0])
+            out_kp = F.rotate(keypoint, angle, expand=True, center=[60.0, 40.0])
+            assert out_xyxy.canvas_size == expected_size
+            assert out_kp.canvas_size == expected_size
+
+            x1, y1, x2, y2 = out_xyxy[0].tolist()
+            kx, ky = out_kp[0].tolist()
+            assert max(abs((x1 + x2) * 0.5 - sx), abs((y1 + y2) * 0.5 - sy)) < 0.1
+            assert max(abs(kx - sx), abs(ky - sy)) < 0.1
+
+        # Odd-parity rot90 fast path: canvas (37, 90) -> (90, 37)
+        odd_img = torch.zeros(1, 37, 90)
+        odd_img[:, 6:11, 14:19] = 1
+        odd_img = tv_tensors.Image(odd_img)
+        odd_box = tv_tensors.BoundingBoxes([[14.0, 6.0, 19.0, 11.0]], format="XYXY", canvas_size=(37, 90))
+        odd_kp = tv_tensors.KeyPoints([[16.5, 8.5]], canvas_size=(37, 90))
+        for angle in [90, 270]:
+            rot_img = F.rotate(odd_img, angle, expand=True)[0]
+            sx, sy = _centroid(rot_img)
+            out_box = F.rotate(odd_box, angle, expand=True)
+            out_kp = F.rotate(odd_kp, angle, expand=True)
+            assert out_box.canvas_size == (90, 37)
+            assert out_kp.canvas_size == (90, 37)
+            x1, y1, x2, y2 = out_box[0].tolist()
+            kx, ky = out_kp[0].tolist()
+            assert max(abs((x1 + x2) * 0.5 - sx), abs((y1 + y2) * 0.5 - sy)) < 1e-5
+            assert max(abs(kx - sx), abs(ky - sy)) < 1e-5
 
 
 class TestContainerTransforms:
