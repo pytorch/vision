@@ -953,6 +953,11 @@ def affine_image(
 
     angle, translate, shear, center = _affine_parse_args(angle, translate, scale, shear, interpolation, center)
 
+    if image.ndim < 3:
+        raise ValueError(
+            f"Expected an image with shape [..., C, H, W], but got a {image.ndim}D tensor. "
+            "For a 2D grayscale image, add a channel dimension with unsqueeze(0)."
+        )
     height, width = image.shape[-2:]
 
     center_f = [0.0, 0.0]
