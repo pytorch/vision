@@ -1877,6 +1877,19 @@ class TestAffine:
         with pytest.raises(TypeError, match="Got inappropriate fill arg"):
             transforms.RandomAffine(degrees=0, fill="fill")
 
+    @pytest.mark.parametrize("fill", [0, (0,)])
+    def test_transform_missing_channel_dimension(self, fill):
+        transform = transforms.RandomAffine(degrees=0, fill=fill)
+        with pytest.raises(ValueError, match=r"2D tensor.*channel dimension"):
+            transform(torch.zeros(3, 4))
+
+    def test_transform_single_channel_image_with_2d_mask(self):
+        image = torch.arange(12, dtype=torch.float32).reshape(1, 3, 4)
+        mask = tv_tensors.Mask(torch.ones(3, 4, dtype=torch.uint8))
+        out_image, out_mask = transforms.RandomAffine(degrees=0)(image, mask)
+        assert_close(out_image, image)
+        assert_close(out_mask, mask)
+
 
 class TestVerticalFlip:
     @pytest.mark.parametrize("dtype", [torch.float32, torch.uint8])
