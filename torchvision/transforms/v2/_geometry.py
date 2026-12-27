@@ -497,6 +497,49 @@ class Pad(Transform):
         return self._call_kernel(F.pad, inpt, padding=self.padding, fill=fill, padding_mode=self.padding_mode)  # type: ignore[arg-type]
 
 
+class PadToSquare(Transform):
+    """Pad the shorter side of the input to make it square without resizing it.
+
+    The input is centered. If the required padding is odd, the extra pixel goes
+    on the right or bottom. Square inputs are returned unchanged.
+    All inputs in a sample must have the same spatial size.
+
+    Args:
+        fill (number or tuple or dict, optional): Fill value for constant padding.
+            Defaults to 0. See :class:`~torchvision.transforms.v2.Pad` for details.
+        padding_mode (str, optional): One of "constant" (default), "edge", "reflect"
+            or "symmetric", as in :class:`~torchvision.transforms.v2.Pad`.
+            Bounding boxes and keypoints only support constant padding.
+    """
+
+    def __init__(
+        self,
+        fill: Union[_FillType, dict[Union[type, str], _FillType]] = 0,
+        padding_mode: Literal["constant", "edge", "reflect", "symmetric"] = "constant",
+    ) -> None:
+        super().__init__()
+        _check_padding_mode_arg(padding_mode)
+        self.fill = fill
+        self._fill = _setup_fill_arg(fill)
+        self.padding_mode = padding_mode
+
+    def make_params(self, flat_inputs: list[Any]) -> dict[str, Any]:
+        height, width = query_size(flat_inputs)
+        if height == width:
+            return dict()
+
+        side = max(height, width)
+        pad_width, pad_height = side - width, side - height
+        left, top = pad_width // 2, pad_height // 2
+        return dict(padding=[left, top, pad_width - left, pad_height - top])
+
+    def transform(self, inpt: Any, params: dict[str, Any]) -> Any:
+        if not params:
+            return inpt
+        fill = _get_fill(self._fill, type(inpt))
+        return self._call_kernel(F.pad, inpt, **params, fill=fill, padding_mode=self.padding_mode)
+
+
 class RandomZoomOut(_RandomApplyTransform):
     """ "Zoom out" transformation from
     `"SSD: Single Shot MultiBox Detector" <https://arxiv.org/abs/1512.02325>`_.
