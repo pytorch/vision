@@ -7081,7 +7081,24 @@ class TestRandomResize:
             assert isinstance(params["size"], list) and len(params["size"]) == 1
             size = params["size"][0]
 
-            assert min_size <= size < max_size
+            assert min_size <= size <= max_size
+
+    def test_make_params_samples_all_sizes(self):
+        transform = transforms.RandomResize(min_size=3, max_size=5)
+
+        sizes = {transform.make_params([])["size"][0] for _ in range(100)}
+
+        assert sizes == {3, 4, 5}
+
+    def test_equal_sizes(self):
+        transform = transforms.RandomResize(min_size=4, max_size=4)
+
+        # The shorter edge is resized to 4 and the aspect ratio is kept
+        assert transform(torch.rand(3, 8, 16)).shape == (3, 4, 8)
+
+    def test_errors(self):
+        with pytest.raises(ValueError, match="max_size should be greater than or equal to min_size"):
+            transforms.RandomResize(min_size=5, max_size=4)
 
 
 @pytest.mark.parametrize("image_type", (PIL.Image, torch.Tensor, tv_tensors.Image))

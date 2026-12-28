@@ -1395,13 +1395,8 @@ class RandomResize(Transform):
     This transformation can be used together with ``RandomCrop`` as data augmentations to train
     models on image segmentation task.
 
-    Output spatial size is randomly sampled from the interval ``[min_size, max_size]``:
-
-    .. code-block:: python
-
-        size = uniform_sample(min_size, max_size)
-        output_width = size
-        output_height = size
+    The shorter edge of the output is randomly sampled from the interval ``[min_size, max_size]``, with both ends
+    included. The longer edge is scaled to keep the aspect ratio, see :class:`~torchvision.transforms.v2.Resize`.
 
     If the input is a :class:`torch.Tensor` or a ``TVTensor`` (e.g. :class:`~torchvision.tv_tensors.Image`,
     :class:`~torchvision.tv_tensors.Video`, :class:`~torchvision.tv_tensors.BoundingBoxes` etc.)
@@ -1409,8 +1404,8 @@ class RandomResize(Transform):
     the image can have ``[..., C, H, W]`` shape. A bounding box can have ``[..., 4]`` shape.
 
     Args:
-        min_size (int): Minimum output size for random sampling
-        max_size (int): Maximum output size for random sampling
+        min_size (int): Minimum size of the shorter edge for random sampling
+        max_size (int): Maximum size of the shorter edge for random sampling (inclusive)
         interpolation (str or InterpolationMode, optional): Desired interpolation enum defined by
             :class:`torchvision.transforms.v2.InterpolationMode`.
             Accepted string values are ``"nearest"``, ``"nearest-exact"``, ``"bilinear"``, ``"bicubic"``,
@@ -1448,13 +1443,17 @@ class RandomResize(Transform):
         antialias: Optional[bool] = True,
     ) -> None:
         super().__init__()
+        if max_size < min_size:
+            raise ValueError(
+                f"max_size should be greater than or equal to min_size, but got {min_size=} and {max_size=}."
+            )
         self.min_size = min_size
         self.max_size = max_size
         self.interpolation = interpolation
         self.antialias = antialias
 
     def make_params(self, flat_inputs: list[Any]) -> dict[str, Any]:
-        size = int(torch.randint(self.min_size, self.max_size, ()))
+        size = int(torch.randint(self.min_size, self.max_size + 1, ()))
         return dict(size=[size])
 
     def transform(self, inpt: Any, params: dict[str, Any]) -> Any:
