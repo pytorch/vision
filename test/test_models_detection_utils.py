@@ -3,7 +3,7 @@ import copy
 import pytest
 import torch
 from common_utils import assert_equal
-from torchvision.models.detection import _utils, backbone_utils
+from torchvision.models.detection import _utils, backbone_utils, FCOS
 from torchvision.models.detection.transform import GeneralizedRCNNTransform
 
 
@@ -80,23 +80,23 @@ class TestModelsDetectionUtils:
         with pytest.raises(TypeError):
             out = transform(image, targets)  # noqa: F841
 
+    def test_fcos_matches_smallest_box_regardless_of_order(self):
+        model = FCOS(torch.nn.Conv2d(3, 32, 1), num_classes=2)
+        # the second anchor lies outside every box and must stay unmatched
+        anchors = [torch.tensor([[4.0, 4.0, 12.0, 12.0], [100.0, 100.0, 108.0, 108.0]])]
+        boxes = torch.tensor([[7.0, 7.0, 9.0, 9.0], [7.5, 7.5, 8.5, 8.5]])
+        bbox_regression = torch.zeros(1, 2, 4)
+        bbox_regression[0, 0] = 0.5 / 8
+        outputs = {
+            "cls_logits": torch.zeros(1, 2, 2),
+            "bbox_regression": bbox_regression,
+            "bbox_ctrness": torch.zeros(1, 2, 1),
+        }
+        for order in (boxes, boxes.flip(0)):
+            targets = [{"boxes": order, "labels": torch.ones(2, dtype=torch.int64)}]
+            loss = model.compute_loss(targets, outputs, anchors, [1, 1])["bbox_regression"]
+            torch.testing.assert_close(loss, torch.tensor(0.0), atol=1e-5, rtol=0)
+
 
 if __name__ == "__main__":
     pytest.main([__file__])
-
-
-def test_fcos_matches_smallest_box_regardless_of_order():
-    from torchvision.models.detection import FCOS
-
-    model = FCOS(torch.nn.Conv2d(3, 32, 1), num_classes=2)
-    anchors = [torch.tensor([[4.0, 4.0, 12.0, 12.0]])]
-    boxes = torch.tensor([[7.0, 7.0, 9.0, 9.0], [7.5, 7.5, 8.5, 8.5]])
-    outputs = {
-        "cls_logits": torch.zeros(1, 1, 2),
-        "bbox_regression": torch.full((1, 1, 4), 0.5 / 8),
-        "bbox_ctrness": torch.zeros(1, 1, 1),
-    }
-    for order in (boxes, boxes.flip(0)):
-        targets = [{"boxes": order, "labels": torch.ones(2, dtype=torch.int64)}]
-        loss = model.compute_loss(targets, outputs, anchors, [1])["bbox_regression"]
-        torch.testing.assert_close(loss, torch.tensor(0.0), atol=1e-5, rtol=0)
