@@ -477,10 +477,10 @@ class FCOS(nn.Module):
             pairwise_match &= (pairwise_dist > lower_bound[:, None]) & (pairwise_dist < upper_bound[:, None])
 
             # match the GT box with minimum area, if there are multiple GT matches
-            gt_areas = (gt_boxes[:, 2] - gt_boxes[:, 0]) * (gt_boxes[:, 3] - gt_boxes[:, 1])  # N
-            pairwise_areas = torch.where(pairwise_match, gt_areas[None, :], gt_areas.new_tensor(float("inf")))
+            gt_areas = box_ops.box_area(gt_boxes)  # N, upcast so float16 areas do not overflow
+            pairwise_areas = torch.where(pairwise_match, gt_areas[None, :], float("inf"))
             min_values, matched_idx = pairwise_areas.min(dim=1)  # R, per-anchor match
-            matched_idx[min_values == float("inf")] = -1  # unmatched anchors are assigned -1
+            matched_idx[min_values.isinf()] = -1  # unmatched anchors are assigned -1
 
             matched_idxs.append(matched_idx)
 
