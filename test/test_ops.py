@@ -1868,6 +1868,36 @@ class TestBoxIou(TestIouBase):
     def test_iou_batch(self, fmt):
         self._run_batch_test(partial(ops.box_iou, fmt=fmt))
 
+    @pytest.mark.parametrize(
+        "dtype, coords, fmt",
+        [
+            (torch.float16, [[1024, 0, 1025, 1]], "xyxy"),
+            (torch.float16, [[2048, 0, 1, 1]], "xywh"),
+            (torch.float16, [[1024, 0, 2, 2]], "cxcywh"),
+            (torch.bfloat16, [[128, 0, 129, 1]], "xyxy"),
+            (torch.bfloat16, [[256, 0, 1, 1]], "xywh"),
+            (torch.bfloat16, [[128, 0, 2, 2]], "cxcywh"),
+        ],
+    )
+    def test_iou_half_large_coords(self, dtype, coords, fmt):
+        box = torch.tensor(coords, dtype=dtype)
+        out = ops.box_iou(box, box, fmt=fmt)
+        torch.testing.assert_close(out, torch.tensor([[1.0]], dtype=torch.float32))
+
+    @pytest.mark.parametrize(
+        "a, b, fmt",
+        [
+            ([[0, 0, 1, 1]], [[2, 2, 3, 3]], "xyxy"),
+            ([[0, 0, 1, 1]], [[2, 2, 1, 1]], "xywh"),
+            ([[1, 1, 2, 2]], [[5, 5, 2, 2]], "cxcywh"),
+        ],
+    )
+    def test_iou_disjoint_uint8(self, a, b, fmt):
+        a = torch.tensor(a, dtype=torch.uint8)
+        b = torch.tensor(b, dtype=torch.uint8)
+        out = ops.box_iou(a, b, fmt=fmt)
+        torch.testing.assert_close(out, torch.tensor([[0.0]], dtype=torch.float32))
+
 
 class TestGeneralizedBoxIou(TestIouBase):
     int_expected = [[1.0, 0.25, -0.7778], [0.25, 1.0, -0.8611], [-0.7778, -0.8611, 1.0], [0.0625, 0.25, -0.8819]]
@@ -1892,6 +1922,14 @@ class TestGeneralizedBoxIou(TestIouBase):
 
     def test_iou_batch(self):
         self._run_batch_test(ops.generalized_box_iou)
+
+    def test_iou_narrow_dtypes(self):
+        a = torch.tensor([[0, 0, 1, 1]], dtype=torch.uint8)
+        b = torch.tensor([[2, 2, 3, 3]], dtype=torch.uint8)
+        torch.testing.assert_close(ops.generalized_box_iou(a, b), torch.tensor([[-7.0 / 9.0]], dtype=torch.float32))
+
+        box = torch.tensor([[1024, 0, 1025, 1]], dtype=torch.float16)
+        torch.testing.assert_close(ops.generalized_box_iou(box, box), torch.tensor([[1.0]], dtype=torch.float32))
 
 
 class TestDistanceBoxIoU(TestIouBase):
