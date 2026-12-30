@@ -312,9 +312,6 @@ def box_area(boxes: Tensor, fmt: str = "xyxy") -> Tensor:
 # implementation from https://github.com/kuangliu/torchcv/blob/master/torchcv/utils/box.py
 # with slight modifications
 def _box_inter_union(boxes1: Tensor, boxes2: Tensor, fmt: str = "xyxy") -> tuple[Tensor, Tensor]:
-    area1 = box_area(boxes1, fmt=fmt)
-    area2 = box_area(boxes2, fmt=fmt)
-
     allowed_fmts = (
         "xyxy",
         "xywh",
@@ -322,6 +319,11 @@ def _box_inter_union(boxes1: Tensor, boxes2: Tensor, fmt: str = "xyxy") -> tuple
     )
     if fmt not in allowed_fmts:
         raise ValueError(f"Unsupported Box IoU Calculation for given fmt {fmt}.")
+
+    boxes1 = _upcast(boxes1)
+    boxes2 = _upcast(boxes2)
+    area1 = box_area(boxes1, fmt=fmt)
+    area2 = box_area(boxes2, fmt=fmt)
 
     if fmt == "xyxy":
         lt = torch.max(boxes1[..., None, :2], boxes2[..., None, :, :2])  # [...,N,M,2]
@@ -424,6 +426,8 @@ def generalized_box_iou(boxes1: Tensor, boxes2: Tensor) -> Tensor:
     if not torch.jit.is_scripting() and not torch.jit.is_tracing():
         _log_api_usage_once(generalized_box_iou)
 
+    boxes1 = _upcast(boxes1)
+    boxes2 = _upcast(boxes2)
     inter, union = _box_inter_union(boxes1, boxes2)
     iou = inter / union
 
