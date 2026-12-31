@@ -611,6 +611,7 @@ def flow_to_image(flow: torch.Tensor) -> torch.Tensor:
     Returns:
         img (Tensor): Image Tensor of dtype uint8 where each color corresponds
             to a given flow direction. Shape is (N, 3, H, W) or (3, H, W) depending on the input.
+            Pixels whose flow is NaN or infinite are black.
     """
 
     if flow.dtype != torch.float:
@@ -623,10 +624,14 @@ def flow_to_image(flow: torch.Tensor) -> torch.Tensor:
     if flow.ndim != 4 or flow.shape[1] != 2:
         raise ValueError(f"Input flow should have shape (2, H, W) or (N, 2, H, W), got {orig_shape}.")
 
+    # A single NaN or inf would otherwise poison max_norm for the whole batch
+    valid = torch.isfinite(flow).all(dim=1, keepdim=True)
+    flow = torch.where(valid, flow, 0.0)
+
     max_norm = torch.sum(flow.pow(2), dim=1).sqrt().max()
     epsilon = torch.finfo((flow).dtype).eps
     normalized_flow = flow / (max_norm + epsilon)
-    img = _normalized_flow_to_image(normalized_flow)
+    img = _normalized_flow_to_image(normalized_flow) * valid
 
     if len(orig_shape) == 3:
         img = img[0]  # Remove batch dim
