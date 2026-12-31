@@ -623,6 +623,32 @@ def test_flow_to_image(batch):
     assert_equal(expected_img, img)
 
 
+@pytest.mark.parametrize("value", (float("nan"), float("inf"), float("-inf")))
+@pytest.mark.parametrize("channel", (0, 1))
+def test_flow_to_image_non_finite(value, channel):
+    flow = torch.rand(2, 2, 8, 8)
+    flow[0, channel, 3, 4] = value
+    original_flow = flow.clone()
+    clean_flow = flow.clone()
+    clean_flow[0, :, 3, 4] = 0
+
+    expected = utils.flow_to_image(clean_flow)
+    expected[0, :, 3, 4] = 0
+    assert_equal(utils.flow_to_image(flow), expected)
+
+    expected_unbatched = utils.flow_to_image(clean_flow[0])
+    expected_unbatched[:, 3, 4] = 0
+    assert_equal(utils.flow_to_image(flow[0]), expected_unbatched)
+
+    # the input must not be modified in place
+    assert_equal(flow, original_flow, equal_nan=True)
+
+
+def test_flow_to_image_all_non_finite():
+    flow = torch.full((2, 8, 8), float("nan"))
+    assert_equal(utils.flow_to_image(flow), torch.zeros((3, 8, 8), dtype=torch.uint8))
+
+
 @pytest.mark.parametrize(
     "input_flow, match",
     (
