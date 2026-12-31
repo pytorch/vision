@@ -1,7 +1,7 @@
 import pytest
 import torch
 import torchvision.models
-from common_utils import assert_equal
+from common_utils import assert_close, assert_equal
 from torchvision.models.detection.anchor_utils import DefaultBoxGenerator
 from torchvision.models.detection.faster_rcnn import FastRCNNPredictor, TwoMLPHead
 from torchvision.models.detection.roi_heads import RoIHeads
@@ -170,24 +170,48 @@ class TestModelsDetectionNegativeSamples:
         "num_foreground, selected", [(0, []), (1, [0, 1, 3, 4]), (2, [0, 1, 2, 3, 4]), (5, [0, 1, 2, 3, 4])]
     )
     def test_ssd_hard_negative_sampling(self, num_foreground, selected):
-        model = SSD(torch.nn.Identity(), DefaultBoxGenerator([[]]), (300, 300), num_classes=2, head=torch.nn.Identity())
-        boxes = torch.tensor([[0.0, 0.0, 1.0, 1.0]])
-        targets = [{"boxes": boxes, "labels": torch.ones(1, dtype=torch.int64)}]
-        matched = torch.full((5,), -1, dtype=torch.int64)
-        matched[:num_foreground] = 0
-        logits = torch.tensor([[[0.0, 0.0], [0.0, 2.0], [0.0, -1.0], [0.0, 1.0], [0.0, 3.0]]], requires_grad=True)
-        losses = model.compute_loss(
-            targets,
-            {"bbox_regression": torch.zeros(1, 5, 4), "cls_logits": logits},
-            [boxes.repeat(5, 1)],
-            [matched],
+        self._check_ssd_hard_negative_sampling([(num_foreground, [0, 2, -1, 1, 3], selected)])
+
+    def test_ssd_hard_negative_sampling_batch(self):
+        # The first image gets no negatives and the second has fewer than its quota.
+        # The last two have equal losses but must give zero gradient to different anchors.
+        self._check_ssd_hard_negative_sampling(
+            [
+                (0, [5, 6, 7, 8, 9], []),
+                (2, [0, 1, 2, 3, 4], [0, 1, 2, 3, 4]),
+                (1, [0, 2, -1, 1, 3], [0, 1, 3, 4]),
+                (1, [0, -1, 2, 1, 3], [0, 2, 3, 4]),
+            ]
         )
 
+    def _check_ssd_hard_negative_sampling(self, batch):
+        model = SSD(torch.nn.Identity(), DefaultBoxGenerator([[]]), (300, 300), num_classes=2, head=torch.nn.Identity())
+        boxes = torch.tensor([[0.0, 0.0, 1.0, 1.0]])
+        targets = [{"boxes": boxes, "labels": torch.ones(1, dtype=torch.int64)} for _ in batch]
+
+        # Each image specifies the number of leading positives, foreground logits and selected anchors.
+        counts, scores, indices = zip(*batch)
+        scores = torch.tensor(scores, dtype=torch.float32)
+        batch_size, num_anchors = scores.shape
+        logits = torch.stack((torch.zeros_like(scores), scores), dim=-1).requires_grad_()
+        matched = torch.full_like(scores, -1, dtype=torch.int64)
+        selected = torch.zeros_like(scores, dtype=torch.bool)
+        for i, count in enumerate(counts):
+            matched[i, :count] = 0
+            selected[i, indices[i]] = True
+
         labels = (matched >= 0).long()
-        expected = torch.nn.functional.cross_entropy(logits[0, selected], labels[selected], reduction="sum")
-        expected = expected / max(1, num_foreground)
-        assert_equal(losses["classification"], expected)
+        expected = torch.nn.functional.cross_entropy(logits[selected], labels[selected], reduction="sum")
+        expected = expected / max(1, sum(counts))
         expected_grad = torch.autograd.grad(expected, logits)[0]
+
+        losses = model.compute_loss(
+            targets,
+            {"bbox_regression": torch.zeros(batch_size, num_anchors, 4), "cls_logits": logits},
+            [boxes.repeat(num_anchors, 1) for _ in batch],
+            list(matched),
+        )
+        assert_close(losses["classification"], expected)
         losses["classification"].backward()
         assert_equal(logits.grad, expected_grad)
 
