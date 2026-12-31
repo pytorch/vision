@@ -412,8 +412,8 @@ def expand_masks(mask, padding):
     return padded_mask, scale
 
 
-def paste_mask_in_image(mask, box, im_h, im_w):
-    # type: (Tensor, Tensor, int, int) -> Tensor
+def paste_mask_in_image(mask, box, im_h, im_w, im_mask=None):
+    # type: (Tensor, Tensor, int, int, Optional[Tensor]) -> Tensor
     TO_REMOVE = 1
     w = int(box[2] - box[0] + TO_REMOVE)
     h = int(box[3] - box[1] + TO_REMOVE)
@@ -427,7 +427,8 @@ def paste_mask_in_image(mask, box, im_h, im_w):
     mask = F.interpolate(mask, size=(h, w), mode="bilinear", align_corners=False)
     mask = mask[0][0]
 
-    im_mask = torch.zeros((im_h, im_w), dtype=mask.dtype, device=mask.device)
+    if im_mask is None:
+        im_mask = torch.zeros((im_h, im_w), dtype=mask.dtype, device=mask.device)
     x_0 = max(box[0], 0)
     x_1 = min(box[2] + 1, im_w)
     y_0 = max(box[1], 0)
@@ -493,6 +494,16 @@ def paste_masks_in_image(masks, boxes, img_shape, padding=1):
         return _onnx_paste_masks_in_image_loop(
             masks, boxes, torch.scalar_tensor(im_h, dtype=torch.int64), torch.scalar_tensor(im_w, dtype=torch.int64)
         )[:, None]
+    count = min(masks.shape[0], boxes.shape[0])
+    if count > 1 and masks.is_cuda and not masks.requires_grad:
+        # Interpolation may change dtype under autocast. Use its result to allocate the output.
+        first = paste_mask_in_image(masks[0, 0], boxes[0], im_h, im_w)
+        result = first.new_zeros((count, 1, im_h, im_w))
+        result[0, 0] = first
+        # Write the remaining masks directly into the output instead of stacking full-size images.
+        for i in range(1, count):
+            paste_mask_in_image(masks[i, 0], boxes[i], im_h, im_w, result[i, 0])
+        return result
     res = [paste_mask_in_image(m[0], b, im_h, im_w) for m, b in zip(masks, boxes)]
     if len(res) > 0:
         ret = torch.stack(res, dim=0)[:, None]
