@@ -73,6 +73,24 @@ class TestModelsDetectionUtils:
         assert_equal(targets[0]["boxes"], targets_copy[0]["boxes"])
         assert_equal(targets[1]["boxes"], targets_copy[1]["boxes"])
 
+    @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+    @pytest.mark.parametrize("autocast", [False, True])
+    def test_postprocess_mask_inference_matches_grad(self, autocast):
+        transform = GeneralizedRCNNTransform(8, 9, [0.0] * 3, [1.0] * 3).eval()
+        masks = torch.rand(3, 1, 5, 5, device="cuda", dtype=torch.float16, requires_grad=True)
+        boxes = torch.tensor([[0.0, 0.0, 4.0, 5.0], [3.0, 2.0, 9.0, 8.0], [2.0, 4.0, 5.0, 6.0]], device="cuda")
+
+        def postprocess():
+            return transform.postprocess([{"masks": masks, "boxes": boxes}], [(8, 9)], [(21, 27)])[0]["masks"]
+
+        with torch.autocast("cuda", enabled=autocast):
+            expected = postprocess()
+            with torch.no_grad():
+                actual = postprocess()
+        torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+        expected.sum().backward()
+        assert (masks.grad.flatten(1).sum(1) > 0).all()
+
     def test_not_float_normalize(self):
         transform = GeneralizedRCNNTransform(300, 500, torch.zeros(3), torch.ones(3))
         image = [torch.randint(0, 255, (3, 200, 300), dtype=torch.uint8)]
