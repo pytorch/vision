@@ -498,6 +498,11 @@ def solarize_image(image: torch.Tensor, threshold: float) -> torch.Tensor:
     if threshold > _max_value(image.dtype):
         raise TypeError(f"Threshold should be less or equal the maximum value of the dtype, but got {threshold}")
 
+    if image.dtype == torch.uint8:
+        # Inverting a uint8 value is a XOR with 255, and XOR-ing with 0 keeps it. This is much faster than
+        # torch.where() on CPU.
+        return image ^ (image >= threshold).to(torch.uint8).mul_(255)
+
     return torch.where(image >= threshold, invert_image(image), image)
 
 
